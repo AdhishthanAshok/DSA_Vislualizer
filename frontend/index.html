@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Python Array Visualizer</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">[]</span>
+        <div>
+          <h1>Python Array Visualizer</h1>
+          <p class="subtitle">Step-by-step intuition for single-array DSA patterns</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <label class="field-label" for="example-select">Example</label>
+        <select id="example-select" class="select-input" aria-label="Choose a starter Python example">
+          <option value="two_pointers">Two Pointers — Reverse Array</option>
+          <option value="sliding_window">Sliding Window — Max Sum (k)</option>
+          <option value="binary_search">Binary Search</option>
+          <option value="kadane">Kadane's Algorithm</option>
+        </select>
+
+        <button id="run-btn" class="btn btn-primary" type="button" title="Run and trace code (Ctrl+Enter)">
+          <span aria-hidden="true">&#9654;</span>
+          Run / Trace
+        </button>
+      </div>
+    </header>
+
+    <div id="status-banner" class="banner" role="alert" hidden></div>
+
+    <main class="workspace">
+      <!-- Left Column: Unified Editable Code + Live Step Highlight -->
+      <section class="panel code-column" aria-label="Python Code">
+        <div class="panel-header">
+          <h2 class="panel-title">Python Code</h2>
+          <span class="hint-text">Ctrl+Enter to trace</span>
+        </div>
+
+        <div class="unified-code-wrap" id="unified-code-wrap">
+          <div class="code-gutter" id="code-gutter" aria-hidden="true"></div>
+          <div class="code-surface" id="code-surface">
+            <div class="code-highlight-layer" id="code-highlight-layer" aria-hidden="true"></div>
+            <textarea
+              id="code-editor"
+              class="code-editor"
+              spellcheck="false"
+              autocomplete="off"
+              autocapitalize="off"
+              wrap="off"
+              aria-label="Python source code editor"
+            ></textarea>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right Column: Visual Array Canvas + Explanation + Trackers -->
+      <section class="visual-column" aria-label="Visualization">
+        <!-- Array Canvas Card -->
+        <div class="panel canvas-card">
+          <div class="panel-header">
+            <div class="canvas-title-group">
+              <h2 class="panel-title">Array Canvas</h2>
+              <span id="array-badge" class="array-name-pill" hidden></span>
+            </div>
+            <div class="legend" aria-label="Legend">
+              <span class="legend-item"><span class="swatch swatch-range" aria-hidden="true"></span>Window</span>
+              <span class="legend-item"><span class="swatch swatch-changed" aria-hidden="true"></span>Changed</span>
+              <span class="legend-item"><span class="swatch swatch-swapped" aria-hidden="true"></span>Swapped</span>
+            </div>
+          </div>
+
+          <div id="array-stage" class="array-stage">
+            <p class="empty-state">Click <strong>Run / Trace</strong> to visualize the array step by step.</p>
+          </div>
+
+          <!-- "What just happened?" box directly under the array -->
+          <div class="explanation-box" aria-live="polite">
+            <span class="explanation-label">What just happened?</span>
+            <p id="explanation-text" class="explanation-text">Ready to trace your Python code.</p>
+          </div>
+        </div>
+
+        <!-- Playback Controls Bar -->
+        <div class="panel controls-card" aria-label="Playback controls">
+          <div class="controls-top">
+            <div class="playback-buttons">
+              <button id="reset-btn" class="btn btn-icon" type="button" title="Reset to step 1 (Home)" aria-label="Reset">
+                <span aria-hidden="true">&#8634;</span>
+              </button>
+              <button id="prev-btn" class="btn btn-icon" type="button" title="Previous step (Left arrow)" aria-label="Previous step">
+                <span aria-hidden="true">&#9664;</span>
+              </button>
+              <button id="play-btn" class="btn btn-secondary" type="button" title="Play or pause (Space)">
+                <span id="play-icon" aria-hidden="true">&#9654;</span>
+                <span id="play-label">Play</span>
+              </button>
+              <button id="next-btn" class="btn btn-icon" type="button" title="Next step (Right arrow)" aria-label="Next step">
+                <span aria-hidden="true">&#9654;&#10073;</span>
+              </button>
+            </div>
+
+            <div class="step-meta">
+              <span id="step-counter" class="step-counter">Step 0 / 0</span>
+              <div class="speed-group" role="group" aria-label="Playback speed">
+                <button class="speed-btn" data-speed="0.5" type="button">0.5x</button>
+                <button class="speed-btn is-active" data-speed="1" type="button">1x</button>
+                <button class="speed-btn" data-speed="2" type="button">2x</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="slider-row">
+            <label for="step-slider" class="sr-only">Step position</label>
+            <input
+              id="step-slider"
+              class="step-slider"
+              type="range"
+              min="0"
+              max="0"
+              step="1"
+              value="0"
+              disabled
+            />
+          </div>
+        </div>
+
+        <!-- Trackers / State Variables + Output -->
+        <div class="lower-grid">
+          <div class="panel trackers-card">
+            <div class="panel-header">
+              <h2 class="panel-title">State &amp; Tracker Variables</h2>
+            </div>
+            <div id="trackers-list" class="trackers-list">
+              <p class="empty-state-sm">No tracker variables yet.</p>
+            </div>
+          </div>
+
+          <div class="panel stdout-card">
+            <div class="panel-header">
+              <h2 class="panel-title">Output &amp; Return</h2>
+            </div>
+            <pre id="stdout-box" class="stdout-box">No output yet.</pre>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
