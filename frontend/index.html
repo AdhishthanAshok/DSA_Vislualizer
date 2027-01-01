@@ -11,7 +11,7 @@
     <header class="topbar">
       <div class="brand">
         <span class="brand-mark" aria-hidden="true">[]</span>
-        <div>
+        <div class="brand-copy">
           <h1>Python Array Visualizer</h1>
           <p class="subtitle">Step-by-step intuition for single-array DSA patterns</p>
         </div>
@@ -36,7 +36,7 @@
     <div id="status-banner" class="banner" role="alert" hidden></div>
 
     <main class="workspace">
-      <!-- Left Column: Unified Editable Code + Live Step Highlight -->
+      <!-- Column 1: Unified Editable Code + Live Step Highlight -->
       <section class="panel code-column" aria-label="Python Code">
         <div class="panel-header">
           <h2 class="panel-title">Python Code</h2>
@@ -60,34 +60,9 @@
         </div>
       </section>
 
-      <!-- Right Column: Visual Array Canvas + Explanation + Trackers -->
-      <section class="visual-column" aria-label="Visualization">
-        <!-- Array Canvas Card -->
-        <div class="panel canvas-card">
-          <div class="panel-header">
-            <div class="canvas-title-group">
-              <h2 class="panel-title">Array Canvas</h2>
-              <span id="array-badge" class="array-name-pill" hidden></span>
-            </div>
-            <div class="legend" aria-label="Legend">
-              <span class="legend-item"><span class="swatch swatch-range" aria-hidden="true"></span>Window</span>
-              <span class="legend-item"><span class="swatch swatch-changed" aria-hidden="true"></span>Changed</span>
-              <span class="legend-item"><span class="swatch swatch-swapped" aria-hidden="true"></span>Swapped</span>
-            </div>
-          </div>
-
-          <div id="array-stage" class="array-stage">
-            <p class="empty-state">Click <strong>Run / Trace</strong> to visualize the array step by step.</p>
-          </div>
-
-          <!-- "What just happened?" box directly under the array -->
-          <div class="explanation-box" aria-live="polite">
-            <span class="explanation-label">What just happened?</span>
-            <p id="explanation-text" class="explanation-text">Ready to trace your Python code.</p>
-          </div>
-        </div>
-
-        <!-- Playback Controls Bar -->
+      <!-- Column 2: Stage (Transport/Timeline + Array Canvas + What Just Happened) -->
+      <section class="stage-column" aria-label="Visualization Stage">
+        <!-- Zone 1: Compact Timeline & Transport Bar -->
         <div class="panel controls-card" aria-label="Playback controls">
           <div class="controls-top">
             <div class="playback-buttons">
@@ -116,38 +91,113 @@
             </div>
           </div>
 
-          <div class="slider-row">
-            <label for="step-slider" class="sr-only">Step position</label>
-            <input
-              id="step-slider"
-              class="step-slider"
-              type="range"
-              min="0"
-              max="0"
-              step="1"
-              value="0"
-              disabled
-            />
+          <div class="timeline-wrap" aria-label="Execution timeline">
+            <div class="timeline-track-stack">
+              <div id="timeline-bar" class="timeline-bar" role="group" aria-label="Step markers"></div>
+              <div class="slider-row">
+                <label for="step-slider" class="sr-only">Step position</label>
+                <input
+                  id="step-slider"
+                  class="step-slider"
+                  type="range"
+                  min="0"
+                  max="0"
+                  step="1"
+                  value="0"
+                  disabled
+                />
+              </div>
+            </div>
+
+            <div class="timeline-footer">
+              <div class="timeline-legend" aria-hidden="true">
+                <span class="tl-key"><i class="tl-dot ev-swap"></i>Swap</span>
+                <span class="tl-key"><i class="tl-dot ev-write"></i>Write</span>
+                <span class="tl-key"><i class="tl-dot ev-compare"></i>Compare</span>
+                <span class="tl-key"><i class="tl-dot ev-error"></i>Error</span>
+                <span class="tl-key"><i class="tl-dot ev-return"></i>Return</span>
+              </div>
+              <div id="timeline-tooltip" class="timeline-tooltip is-empty" role="tooltip">&nbsp;</div>
+            </div>
           </div>
         </div>
 
-        <!-- Trackers / State Variables + Output -->
-        <div class="lower-grid">
-          <div class="panel trackers-card">
-            <div class="panel-header">
-              <h2 class="panel-title">State &amp; Tracker Variables</h2>
+        <!-- Zone 2: Flexible Array Canvas -->
+        <div class="panel canvas-card">
+          <div class="panel-header canvas-header">
+            <div class="canvas-title-group">
+              <h2 class="panel-title">Array Canvas</h2>
+              <span id="array-badge" class="array-name-pill is-invisible" aria-hidden="true">&nbsp;</span>
             </div>
-            <div id="trackers-list" class="trackers-list">
-              <p class="empty-state-sm">No tracker variables yet.</p>
+            <div class="canvas-header-right">
+              <button
+                id="trail-toggle-btn"
+                class="btn-chip"
+                type="button"
+                aria-pressed="false"
+                title="Toggle pointer movement trail and ghost markers"
+              >
+                Pointer Trail
+              </button>
+              <div class="legend" aria-label="Legend">
+                <span class="legend-item"><span class="swatch swatch-range" aria-hidden="true"></span>Window</span>
+                <span class="legend-item"><span class="swatch swatch-compared" aria-hidden="true"></span>Compared</span>
+                <span class="legend-item"><span class="swatch swatch-changed" aria-hidden="true"></span>Changed</span>
+                <span class="legend-item"><span class="swatch swatch-swapped" aria-hidden="true"></span>Swapped</span>
+              </div>
             </div>
           </div>
 
-          <div class="panel stdout-card">
-            <div class="panel-header">
-              <h2 class="panel-title">Output &amp; Return</h2>
-            </div>
-            <pre id="stdout-box" class="stdout-box">No output yet.</pre>
+          <div id="array-stage" class="array-stage">
+            <p class="empty-state">Click <strong>Run / Trace</strong> to visualize the array step by step.</p>
           </div>
+
+          <!-- Fixed-height reserved strip for pointer trail & outside-bounds pointers -->
+          <div class="canvas-footer-strip" aria-live="polite">
+            <div id="oob-strip" class="oob-strip is-invisible" aria-hidden="true"></div>
+            <div id="pointer-trail-strip" class="pointer-trail-strip is-invisible" aria-hidden="true"></div>
+          </div>
+        </div>
+
+        <!-- Zone 3: Fixed-Height "What just happened?" Explanation Card -->
+        <div class="panel explanation-box" aria-live="polite">
+          <div class="explanation-head">
+            <span class="explanation-label">What just happened?</span>
+            <span id="explanation-intent" class="intent-badge is-invisible" aria-hidden="true">step</span>
+            <code id="explanation-code-line" class="code-line-pill is-invisible" aria-hidden="true">&nbsp;</code>
+          </div>
+          <p id="explanation-text" class="explanation-text">Ready to trace your Python code.</p>
+          <div id="explanation-meta-slot" class="explanation-meta-slot">
+            <div id="explanation-why-row" class="explanation-meta-row is-invisible" aria-hidden="true">
+              <span class="meta-key">Why / State</span>
+              <span id="explanation-why" class="meta-val">&nbsp;</span>
+            </div>
+            <div id="comparison-pills" class="comparison-pills is-invisible" aria-hidden="true"></div>
+          </div>
+          <div id="explanation-invariant-row" class="explanation-invariant is-invisible" aria-hidden="true">
+            <span class="meta-key">Invariant</span>
+            <span id="explanation-invariant" class="meta-val">&nbsp;</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Column 3: Inspector (Variable Watch + Output & Return) -->
+      <section class="inspector-column" aria-label="Inspector">
+        <div class="panel trackers-card">
+          <div class="panel-header">
+            <h2 class="panel-title">Variable Watch</h2>
+            <span class="hint-text">Pin to keep on top</span>
+          </div>
+          <div id="trackers-list" class="trackers-list">
+            <p class="empty-state-sm">No variables yet.</p>
+          </div>
+        </div>
+
+        <div class="panel stdout-card">
+          <div class="panel-header">
+            <h2 class="panel-title">Output &amp; Return</h2>
+          </div>
+          <pre id="stdout-box" class="stdout-box">No output yet.</pre>
         </div>
       </section>
     </main>

@@ -43,6 +43,31 @@ class PointerInfo(BaseModel):
     is_subscript: bool = False
 
 
+class PointerHistoryEntry(BaseModel):
+    step: int
+    line: int
+    index: int
+    moved_from: int | None = None
+    out_of_bounds: bool = False
+
+
+class ComparisonInfo(BaseModel):
+    expression: str
+    operator: str = ""
+    left_expr: str = ""
+    right_expr: str = ""
+    left_value: Any = None
+    right_value: Any = None
+    indices: list[int] = Field(default_factory=list)
+    result: bool | None = None
+
+
+class StructuredExplanation(BaseModel):
+    action: str = ""
+    why: str = ""
+    invariant: str | None = None
+
+
 class TraceStep(BaseModel):
     step: int
     line: int
@@ -54,12 +79,19 @@ class TraceStep(BaseModel):
     added_indices: list[int] = Field(default_factory=list)
     removed_indices: list[int] = Field(default_factory=list)
     swapped_indices: list[int] = Field(default_factory=list)
+    compared_indices: list[int] = Field(default_factory=list)
+    comparisons: list[ComparisonInfo] = Field(default_factory=list)
     pointers: list[PointerInfo] = Field(default_factory=list)
+    pointer_history: dict[str, list[PointerHistoryEntry]] = Field(default_factory=dict)
     active_range: ActiveRange | None = None
     locals: dict[str, Any] = Field(default_factory=dict)
     trackers: dict[str, Any] = Field(default_factory=dict)
+    var_roles: dict[str, Literal["pointer", "bound", "tracker", "constant"]] = Field(default_factory=dict)
     changed_vars: dict[str, VarChange] = Field(default_factory=dict)
     explanation: str = ""
+    explanation_detail: StructuredExplanation | None = None
+    intent: str = "step"
+    timeline_event: str = "step"
     event: str = "line"
     return_value: Any = None
     stdout: str = ""
@@ -71,6 +103,7 @@ class TraceResponse(BaseModel):
     array_name: str | None = None
     code_lines: list[str] = Field(default_factory=list)
     steps: list[TraceStep] = Field(default_factory=list)
+    pointer_history: dict[str, list[PointerHistoryEntry]] = Field(default_factory=dict)
     total_steps: int = 0
     truncated: bool = False
     stdout: str = ""

@@ -93,15 +93,18 @@ Open **`http://127.0.0.1:8000`** in your browser.
 - **`TraceStep`**:
   - `step: int` (1-indexed), `line: int`, `code_line: str`
   - `array_name: str | None`, `array: list[Any]`, `prev_array_len: int | None`
-  - `changed_indices: list[int]`, `added_indices: list[int]`, `removed_indices: list[int]`, `swapped_indices: list[int]`
+  - `changed_indices: list[int]`, `added_indices: list[int]`, `removed_indices: list[int]`, `swapped_indices: list[int]`, `compared_indices: list[int]`
+  - `comparisons: list[ComparisonInfo]` (`expression`, `operator`, `left_expr`, `right_expr`, `left_value`, `right_value`, `indices`, `result`)
   - `pointers: list[PointerInfo]` (`name`, `index`, `moved_from`, `is_subscript`)
+  - `pointer_history: dict[str, list[PointerHistoryEntry]]` (`step`, `line`, `index`, `moved_from`, `out_of_bounds`)
   - `active_range: ActiveRange | None` (`start`, `end`, `left_var`, `right_var`)
-  - `locals: dict[str, Any]`, `trackers: dict[str, Any]`
+  - `locals: dict[str, Any]`, `trackers: dict[str, Any]`, `var_roles: dict[str, Literal["pointer", "bound", "tracker", "constant"]]`
   - `changed_vars: dict[str, VarChange]` (`old`, `new`)
-  - `explanation: str`, `event: str` (`"line"` or `"return"`), `return_value: Any`, `stdout: str`
+  - `explanation: str`, `explanation_detail: StructuredExplanation | None` (`action`, `why`, `invariant`), `intent: str`, `timeline_event: str`
+  - `event: str` (`"line"`, `"return"`, or `"exception"`), `return_value: Any`, `stdout: str`
 - **`TraceResponse`**:
   - `ok: bool`, `visualizer: str`, `array_name: str | None`, `code_lines: list[str]`
-  - `steps: list[TraceStep]`, `total_steps: int`, `truncated: bool`, `stdout: str`
+  - `steps: list[TraceStep]`, `pointer_history: dict[str, list[PointerHistoryEntry]]`, `total_steps: int`, `truncated: bool`, `stdout: str`
   - `error: str | None`, `error_line: int | None`, `error_type: str | None`
 
 ### 5.3 Base Tracer Utilities (`backend/tracers/base.py`)
@@ -120,12 +123,14 @@ How each trace runs:
 1. **AST Pre-pass (`_extract_ast_metadata`)**:
    - Parses `code` with `ast.parse` (returning graceful `SyntaxError` with line number if invalid).
    - Extracts per-line variable names used inside list subscripts (`arr[i]`, `nums[mid]`, `nums[scan]`, etc.) so any integer variable indexing a list on a line is automatically recognized as a pointer.
+   - Collects per-line `ast.Compare` expressions for runtime comparison evaluation and highlighting.
+   - Tracks assignment counts, augmented assignments, and loop targets to identify `constant` candidates (assigned once and never mutated).
    - Records `def` function names per line for readable explanations.
 2. **Controlled Execution (`sys.settrace`)**:
    - Redirects `stdout` into an `io.StringIO` buffer and captures per-step output deltas.
    - Uses a per-frame `pending_line` map so each recorded step reflects the **state immediately after** a line finishes executing (rather than before it runs), which works cleanly for both top-level code and user-defined functions.
    - Always restores the previous trace function in a `finally` block.
-   - Catches `StepLimitExceeded` (returning `ok=True`, `truncated=True`, and the steps recorded so far) and runtime exceptions (returning `ok=False`, `error`, `error_line`, `error_type`, plus partial steps captured before the crash).
+   - Catches `StepLimitExceeded` (returning `ok=True`, `truncated=True`, and the steps recorded so far) and runtime exceptions (returning `ok=False`, `error`, `error_line`, `error_type`, plus partial steps captured before the crash, with the failing step tagged `timeline_event="error"`).
 3. **Primary Array Selection (`_pick_primary_array`)**:
    - Prefers keeping the already-selected `array_name` to prevent flickering across steps.
    - Otherwise prioritizes common names (`nums`, `arr`, `array`, `a`, `data`, `values`, `list1`, `items`, `elements`, `s`, `seq`), falling back to the first non-empty list.
@@ -133,13 +138,21 @@ How each trace runs:
 4. **Array Diffing (`_compute_array_diff`)**:
    - When array length is unchanged: detects differing indices; if exactly 2 indices exchanged values (`curr[i] == prev[j]` and `curr[j] == prev[i]`), classifies them as `swapped_indices` rather than `changed_indices`.
    - When length grows/shrinks: populates `added_indices` / `removed_indices` alongside any modified common prefix indices.
-5. **Pointer & Range Detection**:
+5. **Safe Read-Only Comparison Evaluation (`_extract_comparisons_on_line`)**:
+   - Evaluates per-line comparison expressions referencing array subscripts, pointers, or scalar trackers using a restricted AST evaluator (`_safe_eval_expr`)—no arbitrary `eval()` or unsafe calls.
+   - Allows read-only `Name`, `Constant`, `Subscript`, `BinOp`, `UnaryOp`, `Compare`, `BoolOp`, and safe built-ins (`len`, `abs`, `min`, `max`).
+   - Captures expression text, operator, left/right evaluated values, boolean result (or `None` if unavailable), and touched array indices (`compared_indices`) for highlighting.
+6. **Pointer History, Roles & Range Detection**:
    - Matches common names (`i`, `j`, `k`, `l`, `r`, `left`, `right`, `mid`, `low`, `high`, `start`, `end`, `slow`, `fast`, `p1`, `p2`, `lo`, `hi`, `idx`, `index`, `pos`) **or** any plain integer used as a subscript on that line.
+   - Records each pointer's trajectory in `pointer_history` (`step`, `line`, `index`, `moved_from`, `out_of_bounds`) as a per-step snapshot and full trajectory on `TraceResponse`.
+   - Classifies every visible scalar via `_classify_var_roles` into `pointer`, `bound`, `tracker`, or `constant`.
    - Detects `k` as a tracker too when it is a positive constant not actively indexing the array (e.g., window size in Sliding Window).
    - Evaluates ordered range pairs (`left`/`right`, `start`/`end`, `low`/`high`, `lo`/`hi`, `l`/`r`, `slow`/`fast`, `p1`/`p2`, `i`/`j`) to shade the active subarray/window/search space when `0 <= a <= b < len(arr)`.
-6. **Natural-Language Explanations (`_build_explanation`)**:
-   - Combines array initialization, swaps (`Swapped nums[0] and nums[5] (values 2 ↔ 23)`), index mutations (`Updated nums[2] from 3 to 9`), appends/removals, pointer movements (`left moved from 0 to 1`), tracker updates (`max_sum updated from 4 to 7`), and return values.
-   - Falls back to describing control flow / evaluated lines (`if`, `elif`, `while`, `for`, `def`, `print`, `return`).
+7. **Structured Explanations & Timeline Classification (`_build_explanation`)**:
+   - Returns a plain-text summary alongside `StructuredExplanation` (`action`, `why`, optional `invariant`), `intent`, and `timeline_event` (`swap`, `write`, `compare`, `error`, `return`, `pointer`, `step`).
+   - **Action:** concise description of swaps, writes, appends/removals, pointer moves, branches taken/skipped, loop iterations, or returns.
+   - **Why / State:** evaluated comparison values and active range (`left..right` or `low..high`).
+   - **Invariant / Intuition:** detects concise 1-line study notes for common patterns (binary search half elimination, two-pointer convergence/swap, sliding window advance/shrink, Kadane reset vs extend).
 
 ---
 
@@ -161,15 +174,18 @@ In the initial layout, separate **Edit Code** and **Synced Trace** panes were re
 
 - Renders each element as a crisp boxed cell with bold **value** inside and **index** underneath.
 - Stacks colored **pointer pill badges** with `▼` arrows above their target indices; out-of-bounds pointers appear in an **"Outside bounds"** strip underneath so nothing disappears silently.
+- Includes a **Pointer Trail** toggle button in the header that reveals a compact path strip (e.g., `left: 0 → 1 → 2`, `mid: 3 → 5`) and subtle ghost dots under previously visited indices for the active step.
 - Shades the active subarray/window/search space and displays an **`Active range: left=… … right=…`** chip when a range pair is detected.
-- Distinguishes mutations with both styling and badge icons:
+- Distinguishes cell states with both styling and badge icons:
+  - **Compared:** slate-blue fill/border + operator tag (`==`, `<`, `cmp`, etc.)
   - **Changed:** warm amber fill/border + `•` tag
   - **Swapped:** sage-green fill/border + `↔` tag
   - **Added:** dashed sage-green border + `+` tag
-- Displays a **"What just happened?"** box directly beneath the canvas.
+- Displays a structured **"What just happened?"** box directly beneath the canvas featuring an `intent` badge, primary `L{line}: code_line` pill, **Action**, **Why / State**, evaluated comparison pills (`True`/`False`), and an optional **Invariant** callout.
 
-### 6.3 Playback Controls & Keyboard Shortcuts
+### 6.3 Execution Timeline, Playback Controls & Keyboard Shortcuts
 
+- **Execution Timeline:** compact color-coded marker bar above the step scrubber with one clickable button per step (`swap`, `write`, `compare`, `error`, `return`, `pointer`, `step`). Hovering or focusing any marker displays a tooltip with `Step N · L{line} — summary`.
 - Controls: `Reset`, `Prev Step`, `Play / Pause`, `Next Step`, styled native `<input type="range">` step slider (synced active fill track + `aria-valuetext`), speed toggle (`0.5x`, `1x`, `2x`), and `Step X / Y` counter.
 - Shortcuts (when focus is outside editor/inputs):
   - `Ctrl + Enter` (inside editor): Run / Trace
@@ -177,9 +193,12 @@ In the initial layout, separate **Edit Code** and **Synced Trace** panes were re
   - `Space`: Play / Pause
   - `Home` / `End`: Jump to first / last step
 
-### 6.4 Tracker Variables, Output & Error Banners
+### 6.4 Variable Watch, Output & Error Banners
 
-- **State & Tracker Variables** card highlights updated variables and renders `old → new` transitions (or `(new)` on first assignment).
+- **Variable Watch** panel lists all local scalars/trackers for the current step with:
+  - **Pin/star toggle (`★` / `☆`)** to keep pinned variables sorted to the top while stepping.
+  - **Role badges:** `pointer`, `bound`, `tracker`, and `constant`.
+  - **Change indicators:** `old → new` diff pills and `new` tags on assignment.
 - **Output & Return** card accumulates `stdout` up to the current step and shows any function return value.
 - **Status Banner** displays syntax/runtime errors (with line numbers) and a warning banner when the 500-step limit is reached.
 
@@ -202,16 +221,14 @@ All checks passed during development:
 
 | Test Case | Result |
 | --- | --- |
-| `two_pointers` | `ok=True`, 17 steps, 3 swaps, 12 range steps, `stdout='Reversed: [23, 16, 12, 8, 5, 2]'` |
-| `sliding_window` | `ok=True`, 24 steps, 19 range steps, `stdout='Max sum: 9'` |
-| `binary_search` | `ok=True`, 16 steps, 13 range steps, `stdout='Found at index: 5'` |
-| `kadane` | `ok=True`, 33 steps, `stdout='Max subarray sum: 6'` |
-| `SyntaxError` handling | `ok=False`, `error_type='SyntaxError'`, line reported |
-| `IndexError` handling | `ok=False`, `error_type='IndexError'`, line reported |
-| Infinite loop (`max_steps=50`) | `ok=True`, `truncated=True`, stopped at 50 steps |
-| Custom subscript pointer (`nums[scan]`) | Detected `'scan'` as a pointer badge |
-| Live HTTP check | `GET /` → `200`; `POST /trace` → `ok=True` with expected swap explanation |
-| Frontend JS syntax check | `node --check frontend/app.js` passed with zero errors |
+| `two_pointers` | `ok=True`, 17 steps (`write`: 1, `pointer`: 8, `compare`: 4, `swap`: 3, `step`: 1), `ptrs={'left': [0, 1, 2, 3], 'right': [5, 4, 3, 2]}`, 9 invariant notes |
+| `sliding_window` | `ok=True`, 24 steps (`write`: 8, `pointer`: 10, `compare`: 4, `step`: 2), `roles={'k': 'constant', 'window_sum': 'tracker', 'max_sum': 'tracker', 'left': 'pointer', 'right': 'pointer'}`, 16 invariant notes |
+| `binary_search` | `ok=True`, 16 steps (`write`: 4, `pointer`: 5, `compare`: 5, `step`: 2), `cmp_idx=3`, `ptrs={'low': [0, 4], 'high': [7], 'mid': [3, 5]}`, 5 invariant notes |
+| `kadane` | `ok=True`, 33 steps (`write`: 15, `pointer`: 8, `compare`: 8, `step`: 2), `ptrs={'i': [1, 2, 3, 4, 5, 6, 7, 8]}`, 16 invariant notes |
+| `SyntaxError` handling | `ok=False`, `error_type='SyntaxError'`, `error_line=1` |
+| `IndexError` handling | `ok=False`, `error_type='IndexError'`, `error_line=2`, timeline `['write', 'error']` |
+| Infinite loop (`max_steps=25`) | `ok=True`, `truncated=True`, stopped at 25 steps |
+| Frontend JS syntax check | `node --check frontend/app.js` passed (`JS_CHECK_OK`) |
 
 ---
 
